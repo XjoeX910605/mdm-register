@@ -1,2 +1,2 @@
-# mom-register
-mom register for info. collection 
+# mdm-register
+mdm register for info. collection 
