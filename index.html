@@ -1,0 +1,521 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MDM 行動裝置預註冊資訊登記</title>
+  <!-- 引入 Tesseract.js 用於前端截圖 OCR 辨識 -->
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+  <style>
+    :root {
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --danger: #dc2626;
+      --success: #16a34a;
+      --warning-bg: #fefce8;
+      --warning-border: #fef08a;
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --text: #1e293b;
+      --muted: #64748b;
+    }
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans TC", sans-serif; }
+    body { background: var(--bg); color: var(--text); margin: 0; padding: 16px; line-height: 1.5; }
+    .container { max-width: 600px; margin: 0 auto; }
+    .card { background: var(--card); border-radius: 12px; padding: 22px; box-shadow: 0 2px 10px rgba(0,0,0,0.06); }
+    h1 { font-size: 1.35rem; margin: 0 0 8px; color: #0f172a; }
+    p.subtitle { font-size: 0.9rem; color: var(--muted); margin: 0 0 18px; }
+    
+    .ocr-box {
+      border: 2px dashed #94a3b8; border-radius: 10px; padding: 16px;
+      text-align: center; background: #f1f5f9; margin-bottom: 18px; cursor: pointer;
+    }
+    .ocr-box:hover { border-color: var(--primary); background: #eff6ff; }
+    .ocr-status { font-size: 0.85rem; margin-top: 8px; font-weight: 500; color: var(--primary); }
+
+    .form-group { margin-bottom: 16px; }
+    label { display: block; font-weight: 600; font-size: 0.92rem; margin-bottom: 6px; }
+    .hint { font-size: 0.8rem; color: var(--muted); margin-top: 4px; display: block; }
+    .alert-tip {
+      background: var(--warning-bg); border: 1px solid var(--warning-border);
+      padding: 10px 12px; border-radius: 8px; font-size: 0.82rem; color: #854d0e; margin-top: 6px;
+    }
+    .random-mac-warn {
+      background: #fff7ed; border: 1px solid #fed7aa; color: #c2410c;
+      padding: 8px 10px; border-radius: 6px; font-size: 0.8rem; margin-top: 6px; display: none;
+    }
+    input, select {
+      width: 100%; padding: 10px 12px; border: 1px solid #cbd5e1;
+      border-radius: 8px; font-size: 1rem; transition: border-color 0.2s; background: #fff;
+    }
+    input:focus, select:focus { outline: none; border-color: var(--primary); }
+    input.invalid { border-color: var(--danger); background: #fef2f2; }
+    input.valid { border-color: var(--success); }
+    .error-msg { color: var(--danger); font-size: 0.82rem; margin-top: 4px; display: none; }
+
+    .input-with-btn { display: flex; gap: 8px; align-items: stretch; }
+    .input-with-btn input { flex: 1; min-width: 0; }
+    .action-btn {
+      display: inline-flex; align-items: center; justify-content: center;
+      background: #eff6ff; color: var(--primary); border: 1px solid #bfdbfe;
+      border-radius: 8px; padding: 0 12px; font-size: 0.88rem; font-weight: 600;
+      text-decoration: none; white-space: nowrap; cursor: pointer; transition: 0.2s;
+    }
+    .action-btn:hover { background: #dbeafe; }
+    .action-btn.copied { background: #dcfce7; color: var(--success); border-color: #86efac; }
+
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    @media (max-width: 500px) { .row { grid-template-columns: 1fr; } }
+
+    .btn {
+      width: 100%; padding: 13px; border: none; border-radius: 8px;
+      font-size: 1rem; font-weight: 600; cursor: pointer; transition: 0.2s;
+    }
+    .btn-primary { background: var(--primary); color: white; }
+    .btn-primary:hover:not(:disabled) { background: var(--primary-hover); }
+    .btn-primary:disabled { background: #94a3b8; cursor: not-allowed; }
+
+    #successScreen { display: none; text-align: center; padding: 24px 10px; }
+    .check-icon { font-size: 3rem; color: var(--success); margin-bottom: 10px; }
+    .summary-box {
+      background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px;
+      padding: 14px; text-align: left; font-size: 0.9rem; margin: 16px 0; line-height: 1.7;
+    }
+  </style>
+</head>
+<body>
+
+<div class="container">
+  <div class="card">
+    <!-- 填寫表單畫面 -->
+    <div id="formScreen">
+      <h1>MDM 設備註冊資料登記</h1>
+      <p class="subtitle">系統已自動偵測您的裝置版本，請透過「截圖辨識」或手動補齊資料後送出。</p>
+
+      <!-- OCR 截圖辨識區 -->
+      <div class="ocr-box" onclick="document.getElementById('ocrInput').click()">
+        <strong>📷 點擊上傳「*#06#」或「關於手機 / 關於本機」截圖自動辨識</strong>
+        <div class="hint">免手動輸入 IMEI 與 Wi-Fi MAC（照片僅在手機端辨識，不會上傳主機）</div>
+        <input type="file" id="ocrInput" accept="image/*" style="display:none" onchange="handleOCR(this)" />
+        <div id="ocrStatus" class="ocr-status"></div>
+      </div>
+
+      <form id="deviceForm" onsubmit="submitToGoogleSheet(event)">
+        <!-- 1. 班級座號 & 2. 姓名 -->
+        <div class="row">
+          <div class="form-group">
+            <label for="classSeat">班級座號 *</label>
+            <input type="text" id="classSeat" placeholder="例如：8-110 或 5-076" oninput="validateClassSeat()" required />
+            <div id="classSeatError" class="error-msg">格式錯誤，請輸入「班級-3碼座號」，例如：8-110</div>
+          </div>
+          <div class="form-group">
+            <label for="userName">姓名 *</label>
+            <input type="text" id="userName" placeholder="例如：王小明" required />
+          </div>
+        </div>
+
+        <!-- 3. iOS/Android & 4. 版本 -->
+        <div class="row">
+          <div class="form-group">
+            <label for="osType">iOS / Android *</label>
+            <select id="osType" onchange="updateOsHelpers()" required>
+              <option value="Android">Android</option>
+              <option value="iOS">iOS</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="osVersion">版本 *</label>
+            <input type="text" id="osVersion" placeholder="例如：14 或 17.5.1" required />
+          </div>
+        </div>
+
+        <!-- 5. 手機廠牌 & 6. 型號 -->
+        <div class="row">
+          <div class="form-group">
+            <label for="brand">手機廠牌 *</label>
+            <input type="text" id="brand" placeholder="例如：Apple、Samsung、OPPO" required />
+          </div>
+          <div class="form-group">
+            <label for="model">型號 *</label>
+            <input type="text" id="model" placeholder="例如：iPhone 15 Pro 或 Galaxy S24" required />
+            <span class="hint" id="modelHint">請填寫完整手機型號</span>
+          </div>
+        </div>
+
+        <!-- 7. 內存 (儲存容量) -->
+        <div class="form-group">
+          <label for="storage">內存（儲存容量） *</label>
+          <select id="storage" required>
+            <option value="" disabled selected>請選擇手機內存容量</option>
+            <option value="64">64 GB</option>
+            <option value="128">128 GB</option>
+            <option value="256">256 GB</option>
+            <option value="512">512 GB</option>
+            <option value="1024">1024 GB (1TB)</option>
+            <option value="其他">其他容量</option>
+          </select>
+        </div>
+
+        <!-- 8. IMEI -->
+        <div class="form-group">
+          <label for="imei">IMEI (15 碼數字) *</label>
+          <div class="input-with-btn">
+            <input type="text" id="imei" maxlength="15" inputmode="numeric" placeholder="請依右側按鈕查詢或手動輸入" oninput="validateIMEIInput()" required />
+            <div id="imeiActionContainer" style="display:flex;"></div>
+          </div>
+          <div id="imeiError" class="error-msg">IMEI 格式或檢查碼不正確（須為 15 碼有效數字），請核對！</div>
+          <span class="hint" id="imeiHint">點擊右側按鈕查詢並截圖（雙卡手機請填寫 <strong>IMEI 1</strong>）。</span>
+        </div>
+
+        <!-- 9. Wi-Fi MAC -->
+        <div class="form-group">
+          <label for="wifiMac">Wi-Fi MAC 位址 (實體裝置位址) *</label>
+          <div class="input-with-btn">
+            <input type="text" id="wifiMac" maxlength="17" placeholder="例如：A1:B2:C3:D4:E5:F6" oninput="formatAndValidateMAC()" required />
+            <div id="macActionContainer" style="display:flex;"></div>
+          </div>
+          <div id="macError" class="error-msg">MAC 位址格式錯誤（須為 12 碼英數字，如 AA:BB:CC:DD:EE:FF）</div>
+          <div id="randomMacWarn" class="random-mac-warn">
+            ⚠️ <strong>注意：</strong>此組 MAC 的第二碼為 2/6/A/E，可能是「隨機 MAC 位址」。請確認您是從系統「關於手機/本機」讀取<strong>實體裝置 MAC</strong>，而非個別 Wi-Fi 網路的隨機位址。
+          </div>
+          <div class="alert-tip" id="macPathTip"></div>
+        </div>
+
+        <button type="submit" id="submitBtn" class="btn btn-primary">驗證並送出登記</button>
+      </form>
+    </div>
+
+    <!-- 送出成功確認畫面 -->
+    <div id="successScreen">
+      <div class="check-icon">✅</div>
+      <h2 style="margin:0 0 8px;">設備資訊已成功送出！</h2>
+      <p style="color:var(--muted); font-size:0.9rem; margin:0;">您的手機資訊已彙整至管理試算表，可關閉此視窗。</p>
+      <div class="summary-box" id="summaryContent"></div>
+      <button type="button" class="btn btn-primary" style="background:#475569;" onclick="resetForm()">登記另一支設備</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  // ⚠️ 請將下方引號內的網址替換為您部署 Google Apps Script 取得的「網頁應用程式 URL」
+  const GAS_WEB_APP_URL = 'https://script.google.com/macros/s/AKfycbwKcAgOsMVwOyi3T7l6ODnWGHppa6r1nExWQZhO0LHVSbCBy_ATGujryU8OXDDc8NsB/exec';
+
+  // 驗證班級座號格式 (如 8-110, 5-076)
+  function validateClassSeat() {
+    const input = document.getElementById('classSeat');
+    const err = document.getElementById('classSeatError');
+    // 自動將全形減號或空白轉為半形減號
+    input.value = input.value.replace(/[－—\s]/g, '-');
+    if (input.value.length === 0) {
+      input.classList.remove('valid', 'invalid');
+      err.style.display = 'none';
+      return false;
+    }
+    if (/^\d{1,2}-\d{3}$/.test(input.value)) {
+      input.classList.add('valid');
+      input.classList.remove('invalid');
+      err.style.display = 'none';
+      return true;
+    } else {
+      input.classList.add('invalid');
+      input.classList.remove('valid');
+      err.style.display = 'block';
+      return false;
+    }
+  }
+
+  // 依作業系統同步切換 IMEI 與 Wi-Fi MAC 的輔助按鈕與提示
+  function updateOsHelpers() {
+    const osType = document.getElementById('osType').value;
+    const imeiContainer = document.getElementById('imeiActionContainer');
+    const imeiHint = document.getElementById('imeiHint');
+    const macContainer = document.getElementById('macActionContainer');
+    const macPathTip = document.getElementById('macPathTip');
+
+    if (osType === 'iOS') {
+      imeiContainer.innerHTML = `<a href="tel:*%2306%23" class="action-btn">📞 撥打 *#06#</a>`;
+      imeiHint.innerHTML = `點擊「撥打 *#06#」開啟鍵盤後<strong>按下綠色通話鍵</strong>並截圖（雙卡請填 <strong>IMEI 1</strong>）。`;
+
+      macContainer.innerHTML = `<button type="button" id="copyAboutBtn" class="action-btn" onclick="copyTextHelper('copyAboutBtn', '關於本機', '📋 複製「關於本機」')">📋 複製「關於本機」</button>`;
+      macPathTip.innerHTML = `💡 <strong>iOS 快速查詢：</strong>從主畫面<strong>向下滑動搜尋</strong>並貼上「關於本機」，直接截圖「關於本機」畫面（含容量、Wi-Fi 位址與 IMEI）上傳上方 OCR，即可自動辨識填入！`;
+    } else {
+      imeiContainer.innerHTML = `<button type="button" id="copyCodeBtn" class="action-btn" onclick="copyTextHelper('copyCodeBtn', '*#06#', '📋 複製 *#06#')">📋 複製 *#06#</button>`;
+      imeiHint.innerHTML = `點擊「複製 *#06#」後開啟電話鍵盤<strong>貼上</strong>即會自動彈出（請勿按通話鍵，雙卡填 <strong>IMEI 1</strong>）。`;
+
+      macContainer.innerHTML = `<a href="intent:#Intent;action=android.settings.DEVICE_INFO_SETTINGS;end" class="action-btn">⚙️ 開啟關於手機</a>`;
+      macPathTip.innerHTML = `💡 <strong>Android 快速查詢：</strong>點擊「開啟關於手機」跳轉設定後，進入<strong>狀態資訊</strong>即可長按複製或截圖<strong>裝置 Wi-Fi MAC 位址</strong>（請勿填寫隨機 MAC）。`;
+    }
+  }
+
+  async function copyTextHelper(btnId, textToCopy, defaultLabel) {
+    const btn = document.getElementById(btnId);
+    try {
+      await navigator.clipboard.writeText(textToCopy);
+    } catch (err) {
+      const temp = document.createElement('textarea');
+      temp.value = textToCopy;
+      document.body.appendChild(temp);
+      temp.select();
+      document.execCommand('copy');
+      document.body.removeChild(temp);
+    }
+    btn.textContent = `✅ 已複製`;
+    btn.classList.add('copied');
+    setTimeout(() => {
+      btn.textContent = defaultLabel;
+      btn.classList.remove('copied');
+    }, 2500);
+  }
+
+  // 自動偵測作業系統、版本、廠牌與型號
+  async function detectDeviceInfo() {
+    const ua = navigator.userAgent;
+    const osSelect = document.getElementById('osType');
+    const osVersionInput = document.getElementById('osVersion');
+    const brandInput = document.getElementById('brand');
+    const modelInput = document.getElementById('model');
+    const modelHint = document.getElementById('modelHint');
+
+    if (/iPhone|iPad|iPod/i.test(ua)) {
+      osSelect.value = 'iOS';
+      const match = ua.match(/OS (\d+[_\.\d]*)/i);
+      if (match) osVersionInput.value = match[1].replace(/_/g, '.');
+      brandInput.value = 'Apple';
+      modelInput.value = /iPad/i.test(ua) ? 'iPad ' : 'iPhone ';
+      modelHint.innerHTML = '⚠️ 請手動補上具體代數（例如：<strong>15 Pro</strong>）';
+    } else if (/Android/i.test(ua)) {
+      osSelect.value = 'Android';
+      const verMatch = ua.match(/Android\s([0-9\.]+)/i);
+      if (verMatch) osVersionInput.value = verMatch[1];
+
+      let detectedModel = '';
+      if (navigator.userAgentData && navigator.userAgentData.getHighEntropyValues) {
+        try {
+          const hints = await navigator.userAgentData.getHighEntropyValues(['model', 'platformVersion']);
+          if (hints.platformVersion) osVersionInput.value = hints.platformVersion;
+          if (hints.model) detectedModel = hints.model;
+        } catch (e) {}
+      }
+      if (!detectedModel) {
+        const modelMatch = ua.match(/Android[^;]+;\s([^)]+)\)/);
+        if (modelMatch && modelMatch[1]) {
+          detectedModel = modelMatch[1].replace(/Build\/.*$/, '').trim();
+        }
+      }
+      if (detectedModel) {
+        modelInput.value = detectedModel;
+        // 依常見型號字首推斷廠牌
+        if (/^SM-/i.test(detectedModel)) brandInput.value = 'Samsung';
+        else if (/^Pixel/i.test(detectedModel)) brandInput.value = 'Google';
+        else if (/^CPH/i.test(detectedModel)) brandInput.value = 'OPPO';
+        else if (/^V2/i.test(detectedModel)) brandInput.value = 'vivo';
+        else if (/^ASUS|^AI2/i.test(detectedModel)) brandInput.value = 'ASUS';
+        else if (/^2\d{6}|^M2/i.test(detectedModel)) brandInput.value = 'Xiaomi / Redmi';
+        modelHint.textContent = '已自動偵測代號，可補充市場名稱（如 Galaxy S24）';
+      }
+    }
+    updateOsHelpers();
+  }
+
+  function isValidIMEI(imei) {
+    if (!/^\d{15}$/.test(imei)) return false;
+    let sum = 0;
+    for (let i = 0; i < 15; i++) {
+      let digit = parseInt(imei[i], 10);
+      if (i % 2 === 1) {
+        digit *= 2;
+        if (digit > 9) digit -= 9;
+      }
+      sum += digit;
+    }
+    return sum % 10 === 0;
+  }
+
+  function validateIMEIInput() {
+    const input = document.getElementById('imei');
+    const err = document.getElementById('imeiError');
+    input.value = input.value.replace(/\D/g, '');
+    if (input.value.length === 0) {
+      input.classList.remove('valid', 'invalid');
+      err.style.display = 'none';
+      return false;
+    }
+    if (isValidIMEI(input.value)) {
+      input.classList.add('valid');
+      input.classList.remove('invalid');
+      err.style.display = 'none';
+      return true;
+    } else {
+      input.classList.add('invalid');
+      input.classList.remove('valid');
+      err.style.display = 'block';
+      return false;
+    }
+  }
+
+  function formatAndValidateMAC() {
+    const input = document.getElementById('wifiMac');
+    const err = document.getElementById('macError');
+    const randomWarn = document.getElementById('randomMacWarn');
+    let raw = input.value.replace(/[^a-fA-F0-9]/g, '').toUpperCase().slice(0, 12);
+    let formatted = raw.match(/.{1,2}/g)?.join(':') || '';
+    input.value = formatted;
+
+    if (formatted.length === 0) {
+      input.classList.remove('valid', 'invalid');
+      err.style.display = 'none';
+      randomWarn.style.display = 'none';
+      return false;
+    }
+    if (/^([0-9A-F]{2}:){5}[0-9A-F]{2}$/.test(formatted)) {
+      input.classList.add('valid');
+      input.classList.remove('invalid');
+      err.style.display = 'none';
+
+      const secondChar = formatted[1];
+      if (['2', '6', 'A', 'E'].includes(secondChar)) {
+        randomWarn.style.display = 'block';
+      } else {
+        randomWarn.style.display = 'none';
+      }
+      return true;
+    } else {
+      input.classList.add('invalid');
+      input.classList.remove('valid');
+      err.style.display = 'block';
+      randomWarn.style.display = 'none';
+      return false;
+    }
+  }
+
+  // OCR 截圖自動辨識 IMEI、Wi-Fi MAC 與容量
+  async function handleOCR(fileInput) {
+    const file = fileInput.files[0];
+    if (!file) return;
+    const status = document.getElementById('ocrStatus');
+    status.textContent = '⏳ 正在本機端辨識截圖文字，請稍候約 3~5 秒...';
+
+    try {
+      const result = await Tesseract.recognize(file, 'eng');
+      const text = result.data.text;
+
+      const digitMatches = text.match(/\b\d{15}\b/g) || [];
+      const validImei = digitMatches.find(num => isValidIMEI(num));
+      const macMatch = text.match(/([0-9A-Fa-f]{2}[:\-]){5}[0-9A-Fa-f]{2}/);
+      const storageMatch = text.match(/\b(64|128|256|512)\s*GB\b/i);
+
+      let foundMsg = [];
+      if (validImei) {
+        document.getElementById('imei').value = validImei;
+        validateIMEIInput();
+        foundMsg.push(`IMEI (${validImei})`);
+      }
+      if (macMatch) {
+        document.getElementById('wifiMac').value = macMatch[0].replace(/-/g, ':').toUpperCase();
+        formatAndValidateMAC();
+        foundMsg.push(`Wi-Fi MAC (${macMatch[0].toUpperCase()})`);
+      }
+      if (storageMatch && !document.getElementById('storage').value) {
+        document.getElementById('storage').value = storageMatch[1];
+        foundMsg.push(`內存 (${storageMatch[1]}GB)`);
+      }
+
+      if (foundMsg.length > 0) {
+        status.textContent = `✅ 成功辨識並填入：${foundMsg.join('、')}`;
+      } else {
+        status.textContent = '⚠️ 未在圖片中偵測到有效的 IMEI 或 MAC，請確認截圖清晰度或手動輸入。';
+      }
+    } catch (err) {
+      status.textContent = '❌ 圖片辨識失敗，請改用手動輸入。';
+    }
+    fileInput.value = '';
+  }
+
+  async function submitToGoogleSheet(e) {
+    e.preventDefault();
+    if (!validateClassSeat()) {
+      alert('請確認「班級座號」格式是否正確（例如：8-110 或 5-076）！');
+      return;
+    }
+    if (!validateIMEIInput() || !formatAndValidateMAC()) {
+      alert('請先修正紅框標示的 IMEI 或 Wi-Fi MAC 格式錯誤！');
+      return;
+    }
+
+    if (GAS_WEB_APP_URL.includes('您的部署ID')) {
+      alert('管理員尚未設定 Google Apps Script 網址！');
+      return;
+    }
+
+    const submitBtn = document.getElementById('submitBtn');
+    submitBtn.disabled = true;
+    submitBtn.textContent = '⏳ 資料上傳同步中，請稍候...';
+
+    const payload = {
+      classSeat: document.getElementById('classSeat').value.trim(),
+      userName: document.getElementById('userName').value.trim(),
+      osType: document.getElementById('osType').value,
+      osVersion: document.getElementById('osVersion').value.trim(),
+      brand: document.getElementById('brand').value.trim(),
+      model: document.getElementById('model').value.trim(),
+      storage: document.getElementById('storage').value,
+      imei: document.getElementById('imei').value.trim(),
+      wifiMac: document.getElementById('wifiMac').value.trim()
+    };
+
+    try {
+      const response = await fetch(GAS_WEB_APP_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify(payload)
+      });
+
+      const result = await response.json();
+
+      if (result.status === 'success') {
+        document.getElementById('summaryContent').innerHTML = `
+          <div><strong>班級座號：</strong>${escapeHtml(payload.classSeat)}</div>
+          <div><strong>姓名：</strong>${escapeHtml(payload.userName)}</div>
+          <div><strong>系統與版本：</strong>${escapeHtml(payload.osType)} ${escapeHtml(payload.osVersion)}</div>
+          <div><strong>廠牌與型號：</strong>${escapeHtml(payload.brand)} ${escapeHtml(payload.model)}</div>
+          <div><strong>內存容量：</strong>${escapeHtml(payload.storage)} GB</div>
+          <div><strong>IMEI：</strong>${escapeHtml(payload.imei)}</div>
+          <div><strong>Wi-Fi MAC：</strong>${escapeHtml(payload.wifiMac)}</div>
+        `;
+        document.getElementById('formScreen').style.display = 'none';
+        document.getElementById('successScreen').style.display = 'block';
+      } else {
+        alert(result.message || '送出失敗，請稍後再試。');
+      }
+    } catch (error) {
+      alert('網路連線異常或 Google 伺服器未回應，請確認網路後再試。');
+    } finally {
+      submitBtn.disabled = false;
+      submitBtn.textContent = '驗證並送出登記';
+    }
+  }
+
+  function resetForm() {
+    document.getElementById('classSeat').value = '';
+    document.getElementById('userName').value = '';
+    document.getElementById('storage').value = '';
+    document.getElementById('imei').value = '';
+    document.getElementById('wifiMac').value = '';
+    document.getElementById('classSeat').classList.remove('valid', 'invalid');
+    document.getElementById('imei').classList.remove('valid', 'invalid');
+    document.getElementById('wifiMac').classList.remove('valid', 'invalid');
+    document.getElementById('randomMacWarn').style.display = 'none';
+    document.getElementById('ocrStatus').textContent = '';
+    document.getElementById('successScreen').style.display = 'none';
+    document.getElementById('formScreen').style.display = 'block';
+  }
+
+  function escapeHtml(str) {
+    return str.replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+  }
+
+  detectDeviceInfo();
+</script>
+
+</body>
+</html>
